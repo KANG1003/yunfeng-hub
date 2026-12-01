@@ -46,6 +46,13 @@ struct RootView: View {
                 .tabItem { Label("终端", systemImage: "wifi.router") }
 
                 NavigationStack {
+                    WebPanelView(title: "故障手册",
+                                 subtitle: "gz.kangkang.me",
+                                 urlString: "https://gz.kangkang.me")
+                }
+                .tabItem { Label("故障", systemImage: "wrench.and.screwdriver") }
+
+                NavigationStack {
                     WebPanelView(title: "备件系统",
                                  subtitle: "bj.kangkang.me",
                                  urlString: "http://bj.kangkang.me/login.php")
@@ -53,24 +60,43 @@ struct RootView: View {
                 .tabItem { Label("备件", systemImage: "shippingbox") }
 
                 NavigationStack {
-                    WebPanelView(title: "写日报",
-                                 subtitle: "rb.kangkang.me",
-                                 urlString: "http://rb.kangkang.me/login.php")
+                    ReportHubView()
                 }
-                .tabItem { Label("日报", systemImage: "square.and.pencil") }
-
-                NavigationStack {
-                    WebPanelView(title: "仪电周结",
-                                 subtitle: "we.kangkang.me",
-                                 urlString: "http://we.kangkang.me/index.php")
-                }
-                .tabItem { Label("周结", systemImage: "calendar") }
+                .tabItem { Label("报表", systemImage: "doc.text") }
             }
             .tint(.blue)
         }
         .onAppear { net.refresh() }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active { net.refresh() }
+        }
+    }
+}
+
+// MARK: - 报表页：日报 / 周结 合并成一个页签，分段切换
+
+struct ReportHubView: View {
+    @State private var segment = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $segment) {
+                Text("写日报").tag(0)
+                Text("仪电周结").tag(1)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+
+            if segment == 0 {
+                WebPanelView(title: "写日报",
+                             subtitle: "rb.kangkang.me",
+                             urlString: "http://rb.kangkang.me/login.php")
+            } else {
+                WebPanelView(title: "仪电周结",
+                             subtitle: "we.kangkang.me",
+                             urlString: "http://we.kangkang.me/index.php")
+            }
         }
     }
 }
