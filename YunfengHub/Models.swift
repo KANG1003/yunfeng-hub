@@ -85,6 +85,28 @@ final class AppStore {
         load()
         if tasks.isEmpty { tasks = Self.seedTasks }
         if navItems.isEmpty { navItems = Self.seedNav }
+        installBuiltinNavIfNeeded()
+    }
+
+    /// 内置入口补齐：老用户本地已有数据时，把新加的入口一次性插到「备件管理」后面
+    private func installBuiltinNavIfNeeded() {
+        let key = "builtin.nav.fault-manual"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+
+        if !navItems.contains(where: { $0.name == "故障手册" }) {
+            let item = NavItem(name: "故障手册",
+                               symbol: "wrench.and.screwdriver",
+                               lanURL: "",
+                               wanURL: "https://gz.kangkang.me",
+                               note: "坂东机故障手册")
+            if let idx = navItems.firstIndex(where: { $0.name == "备件管理" }) {
+                navItems.insert(item, at: idx + 1)
+            } else {
+                navItems.append(item)
+            }
+            save()
+        }
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     // MARK: 任务操作
@@ -174,6 +196,9 @@ final class AppStore {
                 lanURL: "http://192.168.10.69:3000", wanURL: "http://sp.kangkang.me"),
         NavItem(name: "备件管理", symbol: "shippingbox",
                 lanURL: "", wanURL: "http://bj.kangkang.me/login.php"),
+        NavItem(name: "故障手册", symbol: "wrench.and.screwdriver",
+                lanURL: "", wanURL: "https://gz.kangkang.me",
+                note: "坂东机故障手册"),
         NavItem(name: "日报神器", symbol: "square.and.pencil",
                 lanURL: "", wanURL: "http://rb.kangkang.me/login.php"),
         NavItem(name: "仪电周结", symbol: "calendar",
