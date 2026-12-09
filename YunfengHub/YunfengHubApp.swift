@@ -2,7 +2,7 @@
 //  YunfengHubApp.swift
 //  YUNFENG
 //
-//  入口 + 根视图（底部 5 个 Tab）
+//  入口 + 根视图（底部 6 个 Tab）
 //
 
 import SwiftUI
@@ -63,6 +63,11 @@ struct RootView: View {
                     ReportHubView()
                 }
                 .tabItem { Label("报表", systemImage: "doc.text") }
+
+                NavigationStack {
+                    RecordsView()
+                }
+                .tabItem { Label("记录", systemImage: "list.bullet.rectangle") }
             }
             .tint(.blue)
         }
