@@ -23,12 +23,14 @@ struct RecordDaySummary: Decodable, Identifiable, Hashable {
     let date: String
     let door_open: Int
     let light_on: Int
+    let ac_on: Int?        // 老版本 JSON 没有该字段
     var id: String { date }
+    var acCount: Int { ac_on ?? 0 }
 }
 
 struct RecordEvent: Decodable, Identifiable, Hashable {
     let t: String          // "2026-12-09 21:17:26"
-    let kind: String       // door / light
+    let kind: String       // door / light / ac
     let name: String
     let action: String     // 开 / 关
     let dir: String?       // 回来 / 出门（仅开门）
@@ -36,6 +38,8 @@ struct RecordEvent: Decodable, Identifiable, Hashable {
 
     var id: String { "\(t)|\(kind)|\(name)|\(action)" }
     var isDoor: Bool { kind == "door" }
+    var isLight: Bool { kind == "light" }
+    var isAC: Bool { kind == "ac" }
     var day: String { String(t.prefix(10)) }
     var clock: String {
         let parts = t.split(separator: " ")
@@ -114,7 +118,7 @@ final class RecordsStore {
 struct RecordsView: View {
     @Environment(NetworkEnv.self) private var net
     @State private var store = RecordsStore()
-    @State private var filter = 0          // 0 全部 / 1 门 / 2 灯
+    @State private var filter = 0          // 0 全部 / 1 门 / 2 灯 / 3 空调
     @State private var dayLimit = 3        // 默认只展开最近 3 天
 
     private var today: String {
@@ -127,7 +131,8 @@ struct RecordsView: View {
         let all = store.payload?.events ?? []
         switch filter {
         case 1: return all.filter(\.isDoor)
-        case 2: return all.filter { !$0.isDoor }
+        case 2: return all.filter(\.isLight)
+        case 3: return all.filter(\.isAC)
         default: return all
         }
     }
@@ -201,20 +206,22 @@ struct RecordsView: View {
                     Image(systemName: "door.left.hand.open")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(.blue)
-                    Text("开门 · 开灯记录")
+                    Text("开门 · 开灯 · 空调记录")
                         .font(.system(size: 16, weight: .semibold))
                     Spacer()
                     StatusDot(on: store.payload != nil, warn: store.error != nil)
                 }
 
-                HStack(spacing: 18) {
+                HStack(spacing: 16) {
                     statBlock(title: "今日开门", value: "\(todaySummary?.door_open ?? 0)", unit: "次")
                     statBlock(title: "今日开灯", value: "\(todaySummary?.light_on ?? 0)", unit: "次")
-                    statBlock(title: "近 \(store.payload?.days ?? 7) 天", value: "\(store.payload?.count ?? 0)", unit: "条")
+                    statBlock(title: "今日开空调", value: "\(todaySummary?.acCount ?? 0)", unit: "次")
                 }
 
                 if let p = store.payload {
                     HStack(spacing: 6) {
+                        Text("近 \(p.days) 天共 \(p.count) 条")
+                        Text("·").opacity(0.5)
                         Text("更新 \(p.updated)")
                         if !store.usedHost.isEmpty {
                             Text("·").opacity(0.5)
@@ -241,13 +248,15 @@ struct RecordsView: View {
     }
 
     private var filterRow: some View {
-        HStack(spacing: 8) {
-            Chip(title: "全部", selected: filter == 0) { filter = 0 }
-            Chip(title: "只看门", selected: filter == 1) { filter = 1 }
-            Chip(title: "只看灯", selected: filter == 2) { filter = 2 }
-            Spacer()
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Chip(title: "全部", selected: filter == 0) { filter = 0 }
+                Chip(title: "只看门", selected: filter == 1) { filter = 1 }
+                Chip(title: "只看灯", selected: filter == 2) { filter = 2 }
+                Chip(title: "只看空调", selected: filter == 3) { filter = 3 }
+            }
+            .padding(.horizontal, 2)
         }
-        .padding(.horizontal, 2)
     }
 
     private var loadingCard: some View {
@@ -279,14 +288,15 @@ struct RecordsView: View {
     private func dayCard(index: Int, day: String, items: [RecordEvent]) -> some View {
         let collapsed = index >= dayLimit
         let doors = items.filter { $0.isDoor && $0.action == "开" }.count
-        let lights = items.filter { !$0.isDoor && $0.action == "开" }.count
+        let lights = items.filter { $0.isLight && $0.action == "开" }.count
+        let acs = items.filter { $0.isAC && $0.action == "开" }.count
         let shown = collapsed ? Array(items.prefix(3)) : items
 
         return GlassCard(padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(dayTitle(day)).font(.system(size: 14, weight: .semibold))
-                    Text("门 \(doors) · 灯 \(lights)")
+                    Text(acs > 0 ? "门 \(doors) · 灯 \(lights) · 空调 \(acs)" : "门 \(doors) · 灯 \(lights)")
                         .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     Spacer()
                     if items.count > 3 {
@@ -329,10 +339,10 @@ struct RecordsView: View {
 
             Image(systemName: icon(e))
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(e.action == "开" ? (e.isDoor ? Color.blue : Color.orange) : Color.secondary)
+                .foregroundStyle(e.action == "开" ? toneColor(e) : Color.secondary)
                 .frame(width: 18)
 
-            Text(e.isDoor ? (e.action == "开" ? "开门" : "关门") : "\(e.name) \(e.action)")
+            Text(label(e))
                 .font(.system(size: 13))
                 .lineLimit(1)
 
@@ -361,7 +371,22 @@ struct RecordsView: View {
         if e.isDoor {
             return e.action == "开" ? "door.left.hand.open" : "door.left.hand.closed"
         }
+        if e.isAC {
+            return e.action == "开" ? "air.conditioner.horizontal.fill" : "air.conditioner.horizontal"
+        }
         return e.action == "开" ? "lightbulb.fill" : "lightbulb"
+    }
+
+    private func toneColor(_ e: RecordEvent) -> Color {
+        if e.isDoor { return .blue }
+        if e.isAC { return .teal }
+        return .orange
+    }
+
+    private func label(_ e: RecordEvent) -> String {
+        if e.isDoor { return e.action == "开" ? "开门" : "关门" }
+        if e.isAC { return "\(e.name) \(e.action)" }
+        return "\(e.name) \(e.action)"
     }
 
     private func dayTitle(_ day: String) -> String {
